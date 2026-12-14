@@ -134,9 +134,10 @@ afhiat_farma_api/
 │   ├── 04.ipynb                       
 ├── tests/
 │   └── test_api.py              # Pengujian otomatis endpoint & logika tiap segmen (pytest)
+└── Dockerfile    
 └── README.md                    # Dokumentasi proyek & panduan pengujian        
 ├── requirements.txt             # Daftar dependensi Python
-├── runtime.txt        
+├── runtime.txt       
 ```
 
 ---
