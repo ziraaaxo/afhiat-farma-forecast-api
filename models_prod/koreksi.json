@@ -1,0 +1,178 @@
+{
+  "model_version": "v2.0-custom-split-hybrid",
+  "trained_until": "2026-11-27",
+  "horizon_days": [
+    1,
+    2,
+    3
+  ],
+  "cat_features": [
+    "id_obat",
+    "kategori_grup",
+    "satuan"
+  ],
+  "num_features": [
+    "harga_jual",
+    "adi_tr",
+    "lag_1",
+    "lag_2",
+    "lag_3",
+    "lag_7",
+    "lag_14",
+    "lag_28",
+    "rm_7",
+    "rm_14",
+    "rm_28",
+    "rstd_28",
+    "hari_jual_7",
+    "hari_jual_14",
+    "hari_jual_28",
+    "rata_qty_jual_28",
+    "rm_hari_sama_4",
+    "hari_sejak_jual",
+    "hari_minggu",
+    "akhir_pekan",
+    "tgl_bulan",
+    "bulan",
+    "minggu_tahun",
+    "kuartal",
+    "periode_gajian"
+  ],
+  "features": [
+    "id_obat",
+    "kategori_grup",
+    "satuan",
+    "harga_jual",
+    "adi_tr",
+    "lag_1",
+    "lag_2",
+    "lag_3",
+    "lag_7",
+    "lag_14",
+    "lag_28",
+    "rm_7",
+    "rm_14",
+    "rm_28",
+    "rstd_28",
+    "hari_jual_7",
+    "hari_jual_14",
+    "hari_jual_28",
+    "rata_qty_jual_28",
+    "rm_hari_sama_4",
+    "hari_sejak_jual",
+    "hari_minggu",
+    "akhir_pekan",
+    "tgl_bulan",
+    "bulan",
+    "minggu_tahun",
+    "kuartal",
+    "periode_gajian"
+  ],
+  "notes": {
+    "segmen_1": "Global Direct CatBoost (H=1,2,3) + MultiQuantile (P50,P80,P90) dengan kalibrasi Val Set.",
+    "segmen_2": "Global Direct CatBoost dipilih atas Hurdle demi kesederhanaan deployment; kalibrasi Val Set memiliki kecenderungan overforecast ~13% pada test holdout.",
+    "segmen_3": "Zero point-forecast + empirical quantile dari Val Set untuk mencegah overstock barang ultra-sparse.",
+    "evaluation_caveat": "WAPE 13.33% adalah metrik agregat total toko harian (589 SKU), bukan akurasi per SKU individual."
+  },
+  "segments": {
+    "Segmen_1_Fast_Medium": {
+      "sku_count": 43,
+      "cal_factor": 1.085367,
+      "quantile_delta": {
+        "q50_3d": 0.010531,
+        "q80_3d": 0.390692,
+        "q90_3d": 0.849287
+      },
+      "model_files": {
+        "h1": "segmen1_h1.cbm",
+        "h2": "segmen1_h2.cbm",
+        "h3": "segmen1_h3.cbm",
+        "quantile_3d": "segmen1_quantile_3d.cbm"
+      },
+      "features": [
+        "id_obat",
+        "kategori_grup",
+        "satuan",
+        "harga_jual",
+        "lag_1",
+        "lag_2",
+        "lag_3",
+        "lag_7",
+        "lag_14",
+        "lag_28",
+        "rm_7",
+        "rm_14",
+        "rm_28",
+        "rstd_28",
+        "hari_jual_7",
+        "hari_jual_14",
+        "hari_jual_28",
+        "rata_qty_jual_28",
+        "rm_hari_sama_4",
+        "hari_sejak_jual",
+        "hari_minggu",
+        "akhir_pekan",
+        "tgl_bulan",
+        "bulan",
+        "minggu_tahun",
+        "kuartal",
+        "periode_gajian"
+      ]
+    },
+    "Segmen_2_Intermittent_Lumpy": {
+      "sku_count": 345,
+      "cal_factor": 1.320227,
+      "quantile_delta": {
+        "q50_3d": 0.0,
+        "q80_3d": 7e-06,
+        "q90_3d": 0.032479
+      },
+      "model_files": {
+        "h1": "segmen2_h1.cbm",
+        "h2": "segmen2_h2.cbm",
+        "h3": "segmen2_h3.cbm",
+        "quantile_3d": "segmen2_quantile_3d.cbm"
+      },
+      "features": [
+        "id_obat",
+        "kategori_grup",
+        "satuan",
+        "harga_jual",
+        "adi_tr",
+        "lag_1",
+        "lag_2",
+        "lag_3",
+        "lag_7",
+        "lag_14",
+        "lag_28",
+        "rm_7",
+        "rm_14",
+        "rm_28",
+        "rstd_28",
+        "hari_jual_7",
+        "hari_jual_14",
+        "hari_jual_28",
+        "rata_qty_jual_28",
+        "rm_hari_sama_4",
+        "hari_sejak_jual",
+        "hari_minggu",
+        "akhir_pekan",
+        "tgl_bulan",
+        "bulan",
+        "minggu_tahun",
+        "kuartal",
+        "periode_gajian"
+      ]
+    },
+    "Segmen_3_Ultra_Sparse": {
+      "sku_count": 201,
+      "point_forecast": 0.0,
+      "empirical_quantiles": {
+        "q50_3d": 0.0,
+        "q80_3d": 0.0,
+        "q90_3d": 0.0
+      },
+      "model_files": {}
+    }
+  }
+}
