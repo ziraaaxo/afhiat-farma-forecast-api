@@ -1,0 +1,10 @@
+[
+  "tests/test_api.py::test_health_and_all_segments",
+  "tests/test_api.py::test_input_tidak_valid_dan_sku_baru",
+  "tests/test_predict.py::test_health_check",
+  "tests/test_predict.py::test_predict_catboost_hurdle_calibrated",
+  "tests/test_predict.py::test_predict_lgbm_tweedie_comparison",
+  "tests/test_predict.py::test_predict_without_calibration",
+  "tests/test_predict.py::test_validation_error_invalid_history_length",
+  "tests/test_predict.py::test_validation_error_negative_sales"
+]
