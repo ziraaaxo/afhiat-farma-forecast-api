@@ -5,6 +5,8 @@ Layanan REST API berbasis **FastAPI** dan **CatBoost** untuk memprediksi permint
 ---
 
 ## Daftar Isi
+- [Permasalahan yang Diselesaikan](#permasalahan-yang-diselesaikan)
+
 1. [Arsitektur & Alur Kerja Sistem](#1-arsitektur--alur-kerja-sistem)
 2. [Analisis Keseimbangan Data & Segmentasi SKU](#2-analisis-keseimbangan-data--segmentasi-sku)
 3. [Perbandingan Model & Teknik Peningkatan Kinerja](#3-perbandingan-model--teknik-peningkatan-kinerja)
@@ -15,6 +17,21 @@ Layanan REST API berbasis **FastAPI** dan **CatBoost** untuk memprediksi permint
 8. [Panduan Pengujian API di Swagger UI](#8-panduan-pengujian-api-di-swagger-ui)
 9. [Penanganan Input Tidak Valid & Error Handling](#9-penanganan-input-tidak-valid--error-handling)
 10. [Catatan Integrasi Backend & Frontend](#10-catatan-integrasi-backend--frontend)
+11. [Pemenuhan Main Quest (Checklist Wajib)](#11-pemenuhan-main-quest-checklist-wajib)
+12. [Side Quest: Pengembangan Model AI serta Penyajian dan Integrasi Model](#12-side-quest-pengembangan-model-ai-serta-penyajian-dan-integrasi-model)
+13. [Sumber Data, Library, dan Referensi](#13-sumber-data-library-dan-referensi)
+
+---
+
+## Permasalahan yang Diselesaikan
+
+Apotek Afhiat Farma mengelola **589 SKU** obat. Keputusan kapan dan berapa banyak obat harus dipesan membutuhkan perkiraan kebutuhan beberapa hari ke depan: stok yang terlalu sedikit membuat penjualan hilang, sedangkan stok yang terlalu banyak membuat obat menumpuk. Kesulitannya, permintaan harian per obat sangat **jarang dan tidak beraturan** (*intermittent*); sebagian besar catatan harian bernilai `0`, sehingga model peramalan biasa mudah menebak terlalu rendah.
+
+Model pada repositori ini menyelesaikan masalah tersebut sebagai bagian dari sistem pengelolaan stok obat digital apotek:
+
+* **Masukan:** kode SKU (`id_obat`), stok fisik saat ini dari database backend, dan (opsional) riwayat penjualan harian terbaru.
+* **Keluaran:** prediksi penjualan **H+1, H+2, H+3**, kebutuhan 3 hari pada kuantil **P50/P80/P90**, serta **status restock** (`Order Now`, `Monitor`, `Sufficient`) beserta jumlah yang disarankan untuk dipesan.
+* **Pengguna hasil:** tim backend dan frontend, yang menampilkan rekomendasi tersebut pada dashboard apotek.
 
 ---
 
@@ -46,7 +63,7 @@ Sistem dirancang untuk menjembatani data transaksi Point-of-Sale (POS) historis 
 
 ## 2. Analisis Keseimbangan Data & Segmentasi SKU
 
-Sebagian besar catatan harian SKU bernilai `0` (tidak ada transaksi). Kondisi ini ditangani dengan **membagi SKU ke dalam 3 segmen** yang dihitung hanya dari data latih (s.d. 25 Oktober 2026):
+Sebagian besar catatan harian SKU bernilai `0` (tidak ada transaksi). Data ini **tidak seimbang**: nilai `0` jauh lebih banyak daripada hari dengan penjualan, dan sebaran penjualan antar-SKU sangat timpang (hanya 43 SKU yang tergolong cepat/menengah, sedangkan 201 SKU hampir tidak pernah laku). Kondisi ini ditangani dengan **membagi SKU ke dalam 3 segmen** yang dihitung hanya dari data latih (s.d. 25 Oktober 2026), sehingga tiap kelompok dimodelkan sesuai karakternya dan SKU yang hampir tidak pernah laku tidak memengaruhi model SKU yang aktif:
 
 | Segmen | Jumlah SKU | Aturan | Model |
 | :--- | :---: | :--- | :--- |
@@ -70,14 +87,59 @@ Sebagian besar catatan harian SKU bernilai `0` (tidak ada transaksi). Kondisi in
 
 Model hybrid dipilih terutama karena bias totalnya kecil dan akurasi agregatnya lebih baik. Akurasi per SKU masih rendah (WAPE di atas 100%) karena permintaan sangat jarang, sehingga angka 13,33% tidak boleh dibaca sebagai akurasi per obat.
 
-**Perbandingan dua model pada Segmen 1 (data uji, kebutuhan 3 hari)**
+**Perbandingan seluruh model per segmen**
 
-| Model | WAPE | RMSE | Bias |
-| :--- | :---: | :---: | :---: |
-| AutoETS per SKU | 63,3% | 2,67 | -36% |
-| CatBoost global + kalibrasi (**terpilih**) | 62,5% | 2,50 | -7% |
+Semua model dibandingkan dengan metrik yang sama pada data uji (11–27 Nov 2026), yaitu MAE, RMSE, WAPE, dan bias untuk **total kebutuhan 3 hari (H+1 s.d. H+3)** per SKU. Bias negatif berarti prediksi terlalu rendah (risiko stok kosong), bias positif berarti terlalu tinggi (risiko stok menumpuk). Angka **tebal** adalah yang terbaik di antara model selain Baseline Zero, yang hanya menjadi batas bawah karena selalu memprediksi 0 (WAPE 100% dan bias -100%).
 
-CatBoost dipilih terutama karena AutoETS konsisten menebak terlalu rendah, yang berisiko bikin stok kosong.
+*Segmen 1 — Fast/Medium (43 SKU)*
+
+| Model | MAE | RMSE | WAPE | Bias | Keterangan |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| 1. Baseline Zero | 2,7597 | 4,0077 | 100,00% | -100,00% | Pembanding |
+| 2. Baseline rata-rata 28 hari (RM28 ×3) | 1,7674 | 2,5653 | 64,04% | -12,58% | Pembanding |
+| 3. CatBoost global (mentah) | **1,7002** | 2,5264 | **61,61%** | -14,29% | |
+| 4. AutoETS per SKU (musiman 7 hari) | 1,7470 | 2,6681 | 63,30% | -35,84% | |
+| 5. CatBoost global + kalibrasi | 1,7252 | **2,4996** | 62,51% | **-6,97%** | **Terpilih** |
+
+*Segmen 2 — Intermittent/Lumpy (345 SKU)*
+
+| Model | MAE | RMSE | WAPE | Bias | Keterangan |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| 1. Baseline Zero | 0,4286 | 1,0916 | 100,00% | -100,00% | Pembanding |
+| 2. Baseline rata-rata 28 hari (RM28 ×3) | 0,5392 | 0,9520 | 125,81% | -7,58% | Pembanding |
+| 3. Direct CatBoost global (mentah) | 0,5337 | 0,9249 | 124,51% | -14,21% | |
+| 4. Hurdle CatBoost (mentah) | **0,5285** | 0,9190 | **123,31%** | -11,81% | |
+| 5. TSB per SKU (rolling) | 0,5346 | 0,9629 | 124,73% | **-3,13%** | |
+| 6. Direct CatBoost global + kalibrasi | 0,5736 | 0,9157 | 133,82% | +13,26% | **Terpilih** |
+| 7. Hurdle CatBoost + kalibrasi | 0,5595 | **0,9119** | 130,54% | +9,98% | |
+
+*Segmen 3 — Ultra-Sparse (201 SKU)*
+
+| Model | MAE | RMSE | WAPE | Bias | Keterangan |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| 1. Baseline Zero | 0,0839 | 0,3665 | 100,00% | -100,00% | **Terpilih** (kuantil empiris dari data validasi) |
+| 2. Baseline rata-rata 28 hari (RM28 ×3) | 0,1252 | 0,3702 | 149,21% | -40,54% | Pembanding |
+
+*Gabungan seluruh 589 SKU (kebutuhan 3 hari)*
+
+| Model | MAE | RMSE | WAPE | Bias |
+| :--- | :---: | :---: | :---: | :---: |
+| Baseline Zero | 0,4812 | 1,3843 | 100,00% | -100,00% |
+| Baseline rata-rata 28 hari (RM28 ×3) | **0,4876** | 1,0286 | **101,34%** | -11,63% |
+| Hybrid multi-segmen (terpilih) | 0,4905 | **0,9966** | 101,95% | **-1,95%** |
+
+### Kesimpulan: Model Terbaik, Kelebihan, dan Kekurangan
+
+Tidak ada satu model yang terbaik di semua metrik, sehingga model dipilih per segmen dengan mempertimbangkan risiko stok kosong. Baseline Zero tidak dipilih untuk Segmen 1 dan 2 karena tidak pernah memprediksi permintaan, sehingga tidak bisa dipakai untuk rekomendasi restock.
+
+| Segmen | Model terpilih | Kelebihan | Kekurangan |
+| :--- | :--- | :--- | :--- |
+| 1 (43 SKU) | CatBoost global + kalibrasi | Bias paling kecil (-6,97%, dibanding -14,29% mentah dan -35,84% AutoETS) dan RMSE terendah, sehingga lebih aman dari stok kosong. Satu model global untuk 43 SKU. | MAE dan WAPE sedikit lebih buruk daripada CatBoost mentah (62,51% vs 61,61%) dan hanya sekitar 1,5 poin lebih baik daripada baseline RM28. Cakupan P80 (74%) masih di bawah target 80%. AutoETS justru sedikit lebih baik pada WAPE harian H+1 (95,14% vs 98,53%), tetapi bias -38,76%. |
+| 2 (345 SKU) | Direct CatBoost global + kalibrasi | Memperbaiki prediksi mentah yang terlalu rendah (-14,21%) dan memiliki RMSE terendah kedua (0,9157). Satu model per horizon sehingga lebih sederhana dilayani lewat API daripada Hurdle (dua tahap). | Paling banyak menebak berlebih (+13,26%) sehingga MAE dan WAPE-nya terburuk di antara model berbasis ML (133,82%) dan berisiko stok menumpuk. Hurdle + kalibrasi sedikit lebih baik di ketiga metrik (selisih kecil). TSB memiliki bias terkecil (-3,13%) tetapi RMSE paling tinggi di antara model non-baseline (0,9629). |
+| 3 (201 SKU) | Prediksi 0 + kuantil empiris | Tidak memicu `Order Now` palsu pada obat yang hampir tidak pernah laku. MAE, RMSE, dan WAPE lebih baik daripada RM28. | Tidak dapat mengantisipasi penjualan yang tetap terjadi (253 unit pada data uji); keputusan hanya bergantung pada kuantil empiris dan stok. |
+| Gabungan | Hybrid multi-segmen | Bias total terkecil (-1,95%), RMSE terendah (0,9966), dan WAPE total toko harian H+1 turun dari 18,58% menjadi 13,33%. | MAE dan WAPE per SKU sedikit lebih buruk daripada baseline RM28 (101,95% vs 101,34%). Bias total yang kecil sebagian berasal dari saling mengimbangi antar segmen (Segmen 2 berlebih, Segmen 3 kurang). |
+
+Karena itu, **model hybrid layak dipakai untuk keputusan restock**, bukan untuk membaca akurasi per obat. Nilai yang paling bisa diandalkan adalah total kebutuhan dan status restock, sedangkan prediksi satu obat pada satu hari tetap sangat tidak pasti.
 
 ---
 
@@ -127,11 +189,12 @@ afhiat_farma_api/
 │   └── services/
 │       └── forecast_service.py  # Engine inferensi CatBoost, fitur, kalibrasi, & aturan restock
 ├── models_prod/                 # Artefak model produksi (8 file .cbm, koreksi.json, sku_registry.parquet)
+├── modal_app.py                 # Konfigurasi deployment online di Modal
 ├── notebooks/
-│   └── 01.ipynb
-│   ├── 02.ipynb      
-│   ├── 03.ipynb               
-│   ├── 04.ipynb                       
+│   ├── 01_preprocess_dan_segmentasi.ipynb
+│   ├── 02_benchmark_pengerjaan1.ipynb
+│   ├── 03_pengerjaan 2 dan 3.ipynb
+│   └── 04_export_model_dan_perbaikan.ipynb
 ├── tests/
 │   └── test_api.py              # Pengujian otomatis endpoint & logika tiap segmen (pytest)
 └── Dockerfile    
@@ -287,3 +350,107 @@ API dilengkapi validasi skema **Pydantic** dan penanganan pengecualian terstrukt
 * **Sumber `stok_saat_ini`:** Backend wajib mengirimkan angka stok fisik *real-time* dari tabel inventori database aplikasi (bukan kolom `stok_lag_1` dari dataset POS historis).
 * **Rendering Dashboard Frontend:** Gunakan endpoint `POST /predict/batch` untuk mengambil status seluruh daftar obat sekaligus, lalu manfaatkan objek `summary_status` untuk menampilkan kartu ringkasan jumlah obat berstatus **`Order Now`**, **`Monitor`**, dan **`Sufficient`**. Status **`Stok Belum Diketahui`** dan **`Data Belum Cukup`** juga perlu ditampilkan.
 * **Riwayat penjualan:** Kirim `riwayat_penjualan_harian` terbaru (minimal 28 hari, urut dari lama ke baru, hari tanpa penjualan diisi `0`) yang berakhir sehari sebelum `tanggal_prediksi`.
+
+---
+
+## 11. Pemenuhan Main Quest (Checklist Wajib)
+
+Semua butir *Main Quest (Minimum Viable Product)* untuk tech stack **Next Gen AI Engineer** telah dikerjakan.
+
+| No | Butir Main Quest | Status | Penjelasan & Lokasi |
+| :---: | :--- | :---: | :--- |
+| 1 | Menjelaskan permasalahan yang mau diselesaikan model di README | ✅ | Bagian [Permasalahan yang Diselesaikan](#permasalahan-yang-diselesaikan). |
+| 2 | Membangun model AI yang disesuaikan dengan keadaan data dari tim Data Science | ✅ | Data sangat jarang (mayoritas `0`), sehingga SKU dibagi menjadi 3 segmen dan tiap segmen memakai model berbeda (bagian 2–4). |
+| 3 | Menerapkan tahapan preprocessing sebelum data dipakai model | ✅ | Lihat rincian di bawah tabel. |
+| 4 | Menggunakan data/library/sumber lain dengan mencantumkan sumbernya | ✅ | Bagian [Sumber Data, Library, dan Referensi](#13-sumber-data-library-dan-referensi). |
+| 5 | Fitur tambahan generatif AI dengan API model proprietary | ✅ | Fitur GenAI proyek ini adalah chatbot panduan pemakaian website yang memanfaatkan API model proprietary. Komponen tersebut berada di luar kode repositori forecasting ini, sehingga implementasinya tidak dijelaskan di sini. |
+| 6 | Membandingkan minimal 2 model dengan metrik sama, lengkap dengan tabel dan alasan pemilihan | ✅ | Bagian 3: tabel seluruh model per segmen, tabel gabungan, dan kesimpulan kelebihan serta kekurangan. |
+| 7 | Bekerja sama dengan Full-stack membuat REST API (FastAPI/Flask) agar model bisa diakses online oleh backend | ✅ | FastAPI pada `app/main.py`, kontrak pada bagian 5 dan 8–10, dan deployment online di Modal (lihat bawah). |
+
+**Preprocessing (butir 3)** — dikerjakan pada `notebooks/01_preprocess_dan_segmentasi.ipynb` dan `02_benchmark_pengerjaan1.ipynb`:
+
+* Menyatukan 103 label kategori obat menjadi 14 kelompok terapi (`kategori_grup`).
+* Menutup anomali 14–20 Sep 2026 (masa transisi POS dan toko tutup 20 Sep): riwayat penjualan pada rentang itu diisi dengan nilai t-7 **hanya untuk membentuk fitur lag dan rolling**. Rentang tersebut juga dikeluarkan dari target latih (*purge*).
+* Menghitung ulang fitur *lag* (1, 2, 3, 7, 14, 28 hari), rata-rata dan simpangan baku bergulir, jumlah hari terjual, dan hari sejak penjualan terakhir, semuanya hanya memakai data sebelum hari prediksi agar tidak terjadi kebocoran data.
+* Pembagian waktu kronologis (tanpa acak): *warmup*, latih tahap 1, transisi (*purged*), latih tahap 2, validasi, dan uji.
+* Segmentasi SKU berdasarkan ADI dan jumlah hari terjual, dihitung hanya dari data latih (bagian 2).
+
+**Serving model sebagai REST API online (butir 7)**
+
+* Endpoint utama: `GET /health`, `GET /skus/{id_obat}`, `POST /predict`, dan `POST /predict/batch`. Backend juga dapat memakai alias `POST /api/v1/predict` dan `POST /api/v1/predict/batch`.
+* `modal_app.py` membungkus aplikasi FastAPI yang sama sebagai layanan web di Modal (CPU 1, memori 1 GB), dengan folder `app/` dan `models_prod/` disalin ke dalam image:
+
+```bash
+pip install modal
+modal setup                      # login sekali
+modal deploy modal_app.py        # mencetak URL publik layanan
+```
+
+* Setelah di-*deploy*, backend memanggil URL publik tersebut dan dokumentasi interaktif tersedia pada `<URL layanan>/docs`.
+* CORS dibuka sehingga frontend juga dapat memanggil API langsung.
+
+---
+
+## 12. Side Quest: Pengembangan Model AI serta Penyajian dan Integrasi Model
+
+Bagian *Side Quest / Checklist Opsional (Nilai Tambah)* yang dikerjakan pada kategori **Pengembangan Model AI** (12.1) dan **Penyajian dan Integrasi Model** (12.2).
+
+### 12.1 Pengembangan Model AI
+
+| Butir Side Quest | Status | Penjelasan & Lokasi |
+| :--- | :---: | :--- |
+| Memeriksa keseimbangan jumlah data antarkelas pada dataset dari tim Data Science dan menanganinya jika tidak seimbang, lalu menjelaskan penanganannya di README | ✅ | Data tidak seimbang: sebagian besar catatan harian bernilai `0` dan sebaran penjualan antar-SKU timpang. Penanganannya adalah membagi 589 SKU menjadi 3 segmen (43, 345, dan 201 SKU) berdasarkan ADI dan jumlah hari terjual yang dihitung hanya dari data latih. Segmen 1 dan 2 dimodelkan terpisah, sedangkan Segmen 3 (hampir tidak pernah laku) tidak dimodelkan dan memakai prediksi 0 dengan kuantil empiris. Lihat bagian 2 dan perbandingan per segmen pada bagian 3. |
+| Menerapkan teknik untuk meningkatkan kinerja model, seperti augmentasi data atau penyetelan *hyperparameter*, lalu menuliskan pengaruhnya terhadap hasil model di README | ✅ | Teknik yang diterapkan: kalibrasi prediksi titik (faktor 1,085 untuk Segmen 1 dan 1,320 untuk Segmen 2), koreksi residual kuantil dari data validasi, dan regularisasi CatBoost (`l2_leaf_reg` 10 dan 12, `depth` 4, `learning_rate` 0,03). Pengaruh kalibrasi pada data uji ada di tabel bawah. Eksplorasi LightGBM dan Optuna hanya percobaan awal; hasilnya tidak dilaporkan dan parameter produksi tetap. |
+| Menguji model menggunakan data uji yang disisihkan dengan metrik yang sesuai dengan jenis tugasnya, lalu menuliskan hasilnya di README | ✅ | Data uji (11–27 Nov 2026) dipisah secara kronologis dari data latih dan validasi. Karena tugasnya peramalan permintaan, metrik yang dipakai adalah MAE, RMSE, WAPE, dan bias kebutuhan 3 hari per SKU, serta cakupan kuantil P50/P80/P90. Hasil ada pada bagian 3 dan 4. |
+
+**Pengaruh kalibrasi terhadap hasil model (data uji, kebutuhan 3 hari)**
+
+| Segmen | Model | MAE | RMSE | WAPE | Bias |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| 1 | CatBoost global (mentah) | 1,7002 | 2,5264 | 61,61% | -14,29% |
+| 1 | CatBoost global + kalibrasi | 1,7252 | 2,4996 | 62,51% | -6,97% |
+| 2 | Direct CatBoost global (mentah) | 0,5337 | 0,9249 | 124,51% | -14,21% |
+| 2 | Direct CatBoost global + kalibrasi | 0,5736 | 0,9157 | 133,82% | +13,26% |
+
+Kalibrasi menurunkan RMSE dan memperkecil bias pada Segmen 1, tetapi MAE dan WAPE sedikit memburuk. Pada Segmen 2, kalibrasi menurunkan RMSE namun menggeser bias dari terlalu rendah menjadi terlalu tinggi dan memperburuk MAE serta WAPE. Kalibrasi tetap dipakai karena prediksi yang terlalu rendah berisiko membuat stok kosong; pertimbangan lengkap ada pada kesimpulan bagian 3.
+
+### 12.2 Penyajian dan Integrasi Model
+
+Bagian *Side Quest / Checklist Opsional (Nilai Tambah)* yang dikerjakan pada kategori **Penyajian dan Integrasi Model**:
+
+| Butir Side Quest | Status | Penjelasan & Lokasi |
+| :--- | :---: | :--- |
+| Menyepakati kontrak API bersama tim Full-stack (endpoint, format request/response, kode error) sebelum pengembangan dimulai | ✅ | Kontrak disepakati bersama tim Full-stack. Isinya: endpoint dan contoh payload (bagian 8), skema request/response pada `app/schemas.py`, kode error (bagian 9), serta aturan pengiriman data (bagian 10). |
+| Menangani input tidak valid dan kegagalan layanan AI (termasuk API generatif lambat atau mencapai batas kuota gratis) dengan pesan jelas bagi pengguna | ✅ | Pada layanan forecasting, input tidak valid ditolak dengan `422` dan pesan field dari Pydantic, SKU tidak ditemukan menghasilkan `404`, SKU baru dibalas `200` dengan status `Data Belum Cukup`, dan model yang belum siap dimuat dibalas `503` (tabel bagian 9). Endpoint forecasting tidak memanggil API generatif, sehingga lambat atau habisnya kuota API generatif tidak memengaruhi layanan ini. Penanganan kegagalan API generatif berada pada komponen chatbot. |
+| Mengintegrasikan solusi ke kanal yang dipakai UMKM, seperti Telegram atau WhatsApp | ⬜ Belum | Belum diimplementasikan. API sudah berbentuk REST sehingga dapat dipanggil dari bot kanal tersebut jika dikerjakan nanti. |
+| Menyediakan dokumentasi API yang dapat dicoba langsung, seperti Swagger atau OpenAPI | ✅ | Swagger UI pada `/docs` dan ReDoc pada `/redoc`, dengan contoh payload siap pakai pada tiap endpoint (`openapi_examples`) dan panduan pengujian pada bagian 8. |
+
+---
+
+## 13. Sumber Data, Library, dan Referensi
+
+**Data**
+
+| Sumber | Pemakaian |
+| :--- | :--- |
+| Dataset Apotek Afhiat Farma (`Fitur_v2_Campuran.xlsx`), disiapkan oleh tim Data Science | Campuran data transaksi asli apotek dan data sintetis beserta fitur turunannya; menjadi satu-satunya sumber data latih, validasi, dan uji. |
+
+Tidak ada API data publik atau dataset eksternal lain yang dipakai pada model forecasting.
+
+**Library dan layanan**
+
+| Item | Pemakaian | Sumber |
+| :--- | :--- | :--- |
+| CatBoost | Model produksi (prediksi titik dan MultiQuantile) | https://catboost.ai |
+| StatsForecast (Nixtla) | Pembanding AutoETS dan TSB | https://nixtlaverse.nixtla.io/statsforecast |
+| scikit-learn | Perhitungan MAE dan RMSE | https://scikit-learn.org |
+| pandas, NumPy, PyArrow, openpyxl | Pengolahan data, penyimpanan Parquet, dan pembacaan Excel | https://pandas.pydata.org, https://numpy.org, https://arrow.apache.org/docs/python, https://openpyxl.readthedocs.io |
+| FastAPI, Uvicorn, Pydantic | REST API, server, dan validasi skema | https://fastapi.tiangolo.com, https://www.uvicorn.org, https://docs.pydantic.dev |
+| pytest, httpx | Pengujian otomatis API | https://docs.pytest.org, https://www.python-httpx.org |
+| Modal | Hosting layanan secara online | https://modal.com |
+| Google Colab | Lingkungan pelatihan dan eksperimen | https://colab.research.google.com |
+| LightGBM, Optuna | Hanya eksperimen awal; bukan model produksi | https://lightgbm.readthedocs.io, https://optuna.org |
+
+**Referensi metode**
+
+* Teunter, R. H., Syntetos, A. A., & Babai, M. Z. (2011). *Intermittent demand: Linking forecasting to inventory obsolescence.* European Journal of Operational Research, 214(3), 606–615. Dasar metode TSB yang dipakai sebagai pembanding Segmen 2.
