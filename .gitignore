@@ -4,3 +4,8 @@ __pycache__/
 .DS_Store
 notebooks/*.csv
 *.csv
+models_prod/
+.venv/
+__pycache__/
+*.pyc
+.env

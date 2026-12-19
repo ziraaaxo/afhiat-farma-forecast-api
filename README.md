@@ -5,6 +5,7 @@ Layanan REST API berbasis **FastAPI** dan **CatBoost** untuk memprediksi permint
 ---
 
 ## Daftar Isi
+- [Deskripsi Singkat Proyek](#deskripsi-singkat-proyek)
 - [Permasalahan yang Diselesaikan](#permasalahan-yang-diselesaikan)
 
 1. [Arsitektur & Alur Kerja Sistem](#1-arsitektur--alur-kerja-sistem)
@@ -13,13 +14,21 @@ Layanan REST API berbasis **FastAPI** dan **CatBoost** untuk memprediksi permint
 4. [Evaluasi pada Data Uji (Holdout Set)](#4-evaluasi-pada-data-uji-holdout-set)
 5. [Aturan Keputusan Restock](#5-aturan-keputusan-restock)
 6. [Struktur Direktori Proyek](#6-struktur-direktori-proyek)
-7. [Instalasi & Menjalankan Server Lokal](#7-instalasi--menjalankan-server-lokal)
+7. [Setup Environment, Tautan Model ML, & Cara Menjalankan Aplikasi](#7-setup-environment-tautan-model-ml--cara-menjalankan-aplikasi)
 8. [Panduan Pengujian API di Swagger UI](#8-panduan-pengujian-api-di-swagger-ui)
 9. [Penanganan Input Tidak Valid & Error Handling](#9-penanganan-input-tidak-valid--error-handling)
 10. [Catatan Integrasi Backend & Frontend](#10-catatan-integrasi-backend--frontend)
 11. [Pemenuhan Main Quest (Checklist Wajib)](#11-pemenuhan-main-quest-checklist-wajib)
 12. [Side Quest: Pengembangan Model AI serta Penyajian dan Integrasi Model](#12-side-quest-pengembangan-model-ai-serta-penyajian-dan-integrasi-model)
 13. [Sumber Data, Library, dan Referensi](#13-sumber-data-library-dan-referensi)
+
+---
+
+## Deskripsi Singkat Proyek
+
+Repositori ini berisi **layanan AI (REST API) untuk peramalan permintaan dan rekomendasi restock obat** pada sistem pengelolaan stok obat digital Apotek Afhiat Farma. Layanan dibangun dengan **FastAPI** dan **CatBoost**, dilatih pada data penjualan harian 589 SKU, dan dipanggil oleh backend aplikasi web apotek untuk menampilkan status restock pada dashboard. Repositori ini memuat kode layanan API, kode pelatihan model (folder `notebooks/`), dan pengujian otomatis. **Berkas model tidak disertakan di repositori** dan diunduh dari Google Drive (lihat bagian [Tautan Model ML](#tautan-model-ml)).
+
+Ringkas isi README ini: setup environment dan cara menjalankan aplikasi pada [bagian 7](#7-setup-environment-tautan-model-ml--cara-menjalankan-aplikasi), kontrak API pada bagian 5 dan 8–10, serta evaluasi model pada bagian 3–4.
 
 ---
 
@@ -188,7 +197,7 @@ afhiat_farma_api/
 │   ├── schemas.py               # Skema validasi request/response Pydantic
 │   └── services/
 │       └── forecast_service.py  # Engine inferensi CatBoost, fitur, kalibrasi, & aturan restock
-├── models_prod/                 # Artefak model produksi (8 file .cbm, koreksi.json, sku_registry.parquet)
+├── models_prod/                 # TIDAK ada di repositori: unduh dari Google Drive (8 file .cbm, koreksi.json, sku_registry.parquet)
 ├── modal_app.py                 # Konfigurasi deployment online di Modal
 ├── notebooks/
 │   ├── 01_preprocess_dan_segmentasi.ipynb
@@ -197,35 +206,78 @@ afhiat_farma_api/
 │   └── 04_export_model_dan_perbaikan.ipynb
 ├── tests/
 │   └── test_api.py              # Pengujian otomatis endpoint & logika tiap segmen (pytest)
-└── Dockerfile    
-└── README.md                    # Dokumentasi proyek & panduan pengujian        
+├── .gitignore                   # Mengecualikan .venv, __pycache__, dan models_prod/
 ├── requirements.txt             # Daftar dependensi Python
-├── runtime.txt       
+├── runtime.txt                  # Versi Python untuk platform hosting
+└── README.md                    # Dokumentasi proyek & panduan pengujian
 ```
 
 ---
 
-## 7. Instalasi & Menjalankan Server Lokal
+## 7. Setup Environment, Tautan Model ML, & Cara Menjalankan Aplikasi
 
 ### Prasyarat
-* Python **3.10+** (mendukung macOS, Linux, dan Windows).
-* Folder `models_prod/` sudah diekstrak di *root* direktori proyek.
+* Python **3.10+** (mendukung macOS, Linux, dan Windows) dan `git`.
+* Akses ke folder Google Drive berisi model (lihat [Tautan Model ML](#tautan-model-ml)).
 
-### Langkah Instalasi
+### Setup Environment
 
-**macOS / Linux (`zsh` / `bash`):**
+**1. Salin repositori dan masuk ke foldernya**
+```bash
+git clone <URL repositori>
+cd <nama folder repositori>
+```
+
+**2. Buat virtual environment dan pasang dependensi**
+
+macOS / Linux (`zsh` / `bash`):
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-**Windows (PowerShell):**
+Windows (PowerShell):
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
+
+**3. Unduh model dan letakkan pada folder `models_prod/`** (langkah rinci pada bagian di bawah).
+
+**4. Variabel environment.** Layanan forecasting **tidak memerlukan berkas `.env` atau kredensial** apa pun, sehingga tidak ada `.env.example`. Satu-satunya langkah login adalah `modal setup`, dan hanya diperlukan jika ingin men-*deploy* ke Modal (bagian 11).
+
+### Tautan Model ML
+
+Berkas model produksi disimpan di Google Drive dan tidak disertakan di repositori:
+
+**[Unduh model ML (Google Drive)](https://drive.google.com/drive/folders/1Wb3tEHRpaMoxGYnB2SzIUug1ijw3RwFy?usp=drive_link)**
+
+Folder tersebut berisi 8 file model CatBoost (`.cbm`), `koreksi.json`, dan `sku_registry.parquet`. Cara memakainya:
+
+1. Unduh seluruh isi folder Drive.
+2. Buat folder `models_prod/` di *root* proyek (sejajar dengan `app/`) dan letakkan seluruh berkas tersebut langsung di dalamnya.
+3. Aplikasi memuat model dari `models_prod/` secara otomatis saat *startup*; tidak ada kode tambahan yang perlu dijalankan.
+
+Struktur akhir yang diharapkan:
+```text
+models_prod/
+├── *.cbm            (8 file model)
+├── koreksi.json
+└── sku_registry.parquet
+```
+Akses folder Drive telah dibagikan kepada akun `capstone@student.devacademy.id` (lihat dan unduh).
+
+### Cara Menjalankan Aplikasi
+
+Pastikan virtual environment aktif dan folder `models_prod/` sudah terisi, lalu jalankan server API:
+```bash
+uvicorn app.main:app --reload --port 8000
+```
+Server berjalan di **`http://127.0.0.1:8000`** dan otomatis mengarahkan browser ke **Swagger UI** (`/docs`). Pengecekan cepat: buka `http://127.0.0.1:8000/health`; respons yang benar memuat `"status": "ok"` dan `"total_registered_skus": 589`. Skenario pengujian lengkap ada pada bagian 8.
+
+Jika `models_prod/` kosong atau tidak lengkap, layanan tidak dapat memuat model dan endpoint prediksi membalas `503` (bagian 9).
 
 ### Menjalankan Pengujian Otomatis (`pytest`)
 Pastikan seluruh model dan aturan bisnis berjalan normal sebelum menyalakan server:
@@ -234,17 +286,11 @@ python -m pytest -v
 ```
 Output yang diharapkan: `2 passed`.
 
-### Menjalankan Server API
-```bash
-uvicorn app.main:app --reload --port 8000
-```
-Server akan berjalan di **`http://127.0.0.1:8000`** dan otomatis mengarahkan browser ke halaman **Swagger UI** (`/docs`).
-
 ---
 
 ## 8. Panduan Pengujian API di Swagger UI
 
-Buka browser dan kunjungi **`http://127.0.0.1:8000/docs`** (alternatif ReDoc tersedia di `http://127.0.0.1:8000/redoc`).
+Buka browser dan kunjungi **`http://127.0.0.1:8000/docs`** (alternatif ReDoc tersedia di `http://127.0.0.1:8000/redoc`). Panduan yang sama dapat dicoba pada layanan online di [https://ziraaaxo--afhiat-farma-forecast-api-fastapi-app.modal.run/docs](https://ziraaaxo--afhiat-farma-forecast-api-fastapi-app.modal.run/docs); ganti alamat lokal dengan URL tersebut.
 
 ### Langkah 1: Verifikasi Kesehatan Layanan & Katalog SKU
 1. Klik **`GET /health`** $\rightarrow$ klik **Try it out** $\rightarrow$ klik **Execute**.
@@ -386,7 +432,8 @@ modal setup                      # login sekali
 modal deploy modal_app.py        # mencetak URL publik layanan
 ```
 
-* Setelah di-*deploy*, backend memanggil URL publik tersebut dan dokumentasi interaktif tersedia pada `<URL layanan>/docs`.
+* Folder `models_prod/` harus sudah ada di komputer lokal (diunduh dari Google Drive) sebelum `modal deploy`, karena disalin ke dalam image.
+* Setelah di-*deploy*, backend memanggil URL publik tersebut. **Layanan yang sudah berjalan:** `https://ziraaaxo--afhiat-farma-forecast-api-fastapi-app.modal.run` (Swagger UI: [`/docs`](https://ziraaaxo--afhiat-farma-forecast-api-fastapi-app.modal.run/docs), ReDoc: `/redoc`, pengecekan layanan: `/health`).
 * CORS dibuka sehingga frontend juga dapat memanggil API langsung.
 
 ---
@@ -449,6 +496,7 @@ Tidak ada API data publik atau dataset eksternal lain yang dipakai pada model fo
 | pytest, httpx | Pengujian otomatis API | https://docs.pytest.org, https://www.python-httpx.org |
 | Modal | Hosting layanan secara online | https://modal.com |
 | Google Colab | Lingkungan pelatihan dan eksperimen | https://colab.research.google.com |
+| Google Drive | Penyimpanan berkas model produksi | https://drive.google.com |
 | LightGBM, Optuna | Hanya eksperimen awal; bukan model produksi | https://lightgbm.readthedocs.io, https://optuna.org |
 
 **Referensi metode**
